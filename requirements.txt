@@ -1,0 +1,5 @@
+# Tested against bleak 3.0.2.
+# 3.x is required: BLEDevice.metadata was removed, so advertised service UUIDs
+# come from discover(return_adv=True), and write_gatt_char(response=None)
+# auto-selects write-with/without-response.
+bleak>=3.0,<4
