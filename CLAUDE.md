@@ -13,6 +13,25 @@ python -m temtop --scan                  # needs a real Bluetooth adapter
 python -m temtop --mac <ADDR> --debug     # raw frame dump, for decoding work
 ```
 
+`tools/capture.py` records frames to JSONL over hours and reads captures back with
+no adapter present (`--replay`, `--diff`, `--watch`). Use it for protocol work
+instead of writing another capture script:
+
+```bash
+python tools/capture.py --mac <ADDR> --seconds 3600 --out run.jsonl
+python tools/capture.py --replay run.jsonl --watch 42   # no device needed
+python tools/capture.py --diff before.jsonl after.jsonl
+```
+
+It runs standalone as a path, which is why it puts the repo root on `sys.path`
+before importing `temtop`. Keep that working; `python -m tools.capture` also works,
+and `tools/` is a package only so the tests can import it.
+
+`tools/` is not part of the package and nothing in `temtop` may import it. Its
+offline half is pure and is covered by `tests/test_capture.py`; the BLE half needs
+a device and is not. Keep that split when adding to it, so the suite stays runnable
+on any machine.
+
 `python -m pytest` runs the same tests, but pytest is not installed and not in
 `requirements.txt`. There is no `pyproject.toml` and no lint or type-check target;
 ruff and mypy are not installed. Do not invent `make`, `tox`, or `uv` commands.
