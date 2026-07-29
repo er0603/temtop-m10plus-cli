@@ -13,12 +13,12 @@ Independent project, not affiliated with Temtop or Elitech. See
 
 ```console
 $ python -m temtop --mac AA:BB:CC:DD:EE:FF --text
-PM2.5 2.8 ug/m3 | AQI 16 | CO2 824 ppm | TVOC 41 ppb | 25.2 C | 60 % | battery 4/4
+PM2.5 2.8 ug/m3 | AQI 16 | CO2 824 ppm | TVOC 41 ppb | 25.2 C | 60 % | battery 4/4 | screen AQI
 ```
 
 Without `--text` the output is JSON, abridged here — the full object also carries
-`display_unit`, `display_unit_code`, `alarm_mode`, `device_guid`, `device_name`,
-`device_address`, `frame_command` and `raw_hex`:
+`display_unit`, `display_unit_code`, `display_factor_code`, `alarm_mode`,
+`device_guid`, `device_name`, `device_address`, `frame_command` and `raw_hex`:
 
 ```json
 {
@@ -31,14 +31,15 @@ Without `--text` the output is JSON, abridged here — the full object also carr
   "tvoc_ppb": 41,
   "battery_bars": 4,
   "battery_percent": 100,
+  "display_factor": "AQI",
   "device_time": "2026-07-29T13:29:07"
 }
 ```
 
 The M10+ serves its readings from a standard BLE GATT service with no pairing,
-encryption or authentication: once any client connects, the device pushes a reading
-frame every ~10 s on its own. This tool connects the same way and decodes those
-frames, so the values can be logged or graphed locally. The frame format and byte
+encryption or authentication: once any client connects, the device pushes reading
+frames on its own, around every 30 s. This tool connects the same way and decodes
+those frames, so the values can be logged or graphed locally. The frame format and byte
 offsets are documented in [docs/protocol.md](docs/protocol.md), along with their
 sources.
 
@@ -70,7 +71,7 @@ The device also reports its own settings and the samples it logged by itself:
 
 ```bash
 python -m temtop --mac AA:BB:CC:DD:EE:FF --params --text
-# battery 4/4 | display C | logging off | firmware 26
+# battery 4/4 | display C | screen AQI | logging off | firmware 26
 
 python -m temtop --mac AA:BB:CC:DD:EE:FF --history --text
 # 1/1 records, 18 bytes each
@@ -90,6 +91,12 @@ python -m temtop --mac AA:BB:CC:DD:EE:FF 2>/dev/null | jq .co2_ppm
 `battery_bars` is the gauge shown on the device (0 to 4). `battery_percent` is
 that value times 25; the device provides no finer resolution. `device_time` comes
 from the device's internal clock and may deviate from actual time.
+
+`display_factor` is the reading the device currently shows on screen: `PM2.5`,
+`AQI`, `CO2`, `TVOC`, or `auto` while it cycles through them. `display_factor_code`
+is the raw 1 to 5 index. Every frame carries all six sensor values whatever the
+screen shows, so this only reports how the device is set, and the button on the
+unit changes it.
 
 The output identifies the device: `device_address` is its MAC, and `device_guid`,
 `device_name` and `raw_hex` each carry its 20-digit GUID. See

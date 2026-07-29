@@ -280,9 +280,11 @@ async def _next_frame(session: Session, deadline: float) -> bytes:
 async def ensure_guid(session: Session, options: ReadOptions) -> bytes:
     """Return the device GUID, learning it from a pushed frame if needed.
 
-    Nudges before waiting. An M10+ under test pushed nothing at all during a
-    70 s listen until it was nudged, so waiting in silence here can burn the
-    whole timeout on a device whose advertised name carries no GUID.
+    Nudges before waiting, though a later test showed the nudge does not start
+    the stream: the M10+ pushed 0xE1 with nothing written, and produced no extra
+    frame in the minute after a nudge. It is kept because this path otherwise
+    waits in silence on a device whose advertised name carries no GUID, and an
+    observed push interval of 30 s with skipped pushes can outlast the timeout.
 
     Raises:
         ReadError: if no valid frame arrives to learn it from.

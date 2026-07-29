@@ -131,6 +131,8 @@ def test_decode_live_reading_a() -> None:
     assert r.battery_percent == 100
     assert r.display_unit == "C"
     assert r.display_unit_code == 1
+    assert r.display_factor == "TVOC"
+    assert r.display_factor_code == 4
     assert r.device_guid == LIVE_GUID
     assert r.device_time == "2026-07-29T11:56:08"
     assert r.frame_command == "0xE1"
@@ -144,6 +146,8 @@ def test_decode_live_reading_b() -> None:
     assert r.aqi == 16
     assert r.co2_ppm == 847
     assert r.tvoc_ppb == 51
+    # The screen had been left on a different page than in capture A.
+    assert r.display_factor == "CO2"
 
 
 def test_readings_differ_between_captures() -> None:
@@ -214,6 +218,30 @@ def test_reading_summary_is_one_line() -> None:
     line = f.parse_reading(LIVE_READING_A).summary()
     assert "\n" not in line
     assert "PM2.5" in line and "CO2" in line
+    assert "screen TVOC" in line
+
+
+def test_display_factor_names_every_page() -> None:
+    """No single capture held all five pages, so splice each code in turn."""
+    for code, name in ((1, "PM2.5"), (2, "AQI"), (3, "CO2"), (4, "TVOC"), (5, "auto")):
+        r = f.parse_reading(patched(LIVE_READING_A, 42, bytes([code])))
+        assert r.display_factor == name
+        assert r.display_factor_code == code
+
+
+def test_display_factor_unknown_code_still_decodes() -> None:
+    """A page code no M10+ produced must not raise; the raw index carries it."""
+    r = f.parse_reading(patched(LIVE_READING_A, 42, b"\x09"))
+    assert r.display_factor == "unknown"
+    assert r.display_factor_code == 9
+
+
+def test_display_factor_absent_from_a_short_frame() -> None:
+    """Both fields go None on a frame that stops before offset 42."""
+    r = f.parse_reading(LIVE_READING_A[:40])
+    assert r.display_factor is None
+    assert r.display_factor_code is None
+    assert "screen ?" in r.summary()
 
 
 # --------------------------------------------------------------------------- #
@@ -359,6 +387,8 @@ def test_decode_live_params() -> None:
     assert d.battery_percent == 100
     assert d.display_unit == "C"
     assert d.display_unit_code == 1
+    assert d.display_factor == "AQI"
+    assert d.display_factor_code == 2
     assert d.log_interval_seconds == 0
     assert not d.logging_enabled
     assert d.version_code == 26

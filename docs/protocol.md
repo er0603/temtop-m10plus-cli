@@ -18,8 +18,11 @@ GUID, which is echoed in every frame. The advertisement carries no sensor data,
 only the name and the ASCII string `M10+` in its manufacturer data, so a GATT
 connection is required to read any value.
 
-Once connected, the device pushes a `0xE1` frame every ~10 s without being asked.
-The `[0x01, 0x01]` write used by the ESPHome config is optional, not required.
+Once connected, the device pushes `0xE1` frames unprompted, so the `[0x01, 0x01]`
+write used by the ESPHome config is optional. The interval is neither the ~10 s that
+config implies nor fixed: 30 s apart on the tested unit, with pushes sometimes
+skipped, and 10 to 20 s in another session. A read cannot assume a frame is due
+inside any particular window.
 
 ## Frame format
 
@@ -75,6 +78,7 @@ Offsets are absolute into the response frame, big-endian.
 | 34 | battery | u8, bars 0 to 4 |
 | 35 | display unit | u8, `2` = °F, anything else °C |
 | 39 | alarm mode | u8, unverified |
+| 42 | display page | u8, 1 to 5 |
 
 Temperature at 24–25 is always Celsius regardless of the display setting; byte 35
 is only the device's display preference.
@@ -98,6 +102,7 @@ Absolute offsets into the reply.
 | 19 | alarm mode | u8 |
 | 20 | alarm light, yellow | u8 |
 | 21 | alarm light, red | u8 |
+| 22 | display page | u8, 1 to 5 |
 | 23 | time mode | u8 |
 | 24–25 | firmware version | u16 |
 
@@ -105,7 +110,55 @@ The upstream reference also reads a `work_mode` byte at offset 26. On the tested
 M10+ the reply is only 27 bytes long, which places the checksum at that offset, so
 this tool omits the field rather than reporting the checksum as data.
 
-Offset 22 is unexplained by any source.
+No upstream source names offset 22. It is the display page, the same field as byte 42
+of a reading frame, and it changes as the device is used rather than being a stored
+setting.
+
+## The reading frame carries the params block
+
+Bytes 34 to 45 of a reading frame are the `0x84` params block at an offset of +20.
+
+| Reading | Params | Field |
+|---|---|---|
+| 34 | 14 | battery |
+| 35 | 15 | display unit |
+| 36–37 | 16–17 | log interval |
+| 38 | 18 | AQI standard, the one mismatch |
+| 39 | 19 | alarm mode |
+| 40 | 20 | alarm light, yellow |
+| 41 | 21 | alarm light, red |
+| 42 | 22 | display page, 1 to 5 |
+| 43 | 23 | time mode |
+| 44–45 | 24–25 | firmware version |
+
+Byte 46 is the checksum. This correspondence is what identifies 36–37, 40–41, 43 and
+44–45 in a reading frame.
+
+Byte 38 is the one exception. It reads `0` where params byte 18 reads `1`, so either
+the reading frame does not carry the AQI standard, or 38–39 is a u16 as Wesseldr
+reads it.
+
+This tool decodes battery, display unit and the raw alarm-mode byte from that
+range. The rest is recorded here and not reported.
+
+## Byte 42 is the display page
+
+Byte 42, and params byte 22 with it, holds which reading is on screen.
+
+| Value | Page |
+|---|---|
+| 1 | PM2.5 |
+| 2 | AQI |
+| 3 | CO₂ |
+| 4 | TVOC |
+| 5 | cycling through the four unattended |
+
+The button on the unit steps `1 → 2 → 3 → 4 → 1`. Value 5 is a mode rather than a
+page: it is set from the vendor app or by pressing the button twice quickly, and
+leaving it keeps whichever page the rotation had reached.
+
+The page does not affect the payload. Every frame carries all six sensor values
+whichever page is on screen.
 
 ## History (0x87 and 0x88)
 
@@ -186,13 +239,17 @@ name it "sound alarm enabled". Both yield `1` on the tested unit, so the availab
 data does not distinguish them. This project exposes the raw byte without
 interpreting it.
 
-Other unknown fields: 36–37 and 40–41 (confirmed not to be charging state), 42–43
-(clock format on the C1+), and 44–46 (trailing constants, possibly a second
-checksum).
+[Wesseldr's C1+ notes][wesseldr] read a u16 at 42–43 and call it clock format. That
+yields 2 on a C1+ only because its byte 42 is zero; on this M10+ byte 42 is the
+display page, so the same u16 reads `0x0402` and byte 43 alone is the time mode.
 
-There is also a second vendor service `…1912` with characteristic `…2B12`. It
-appears in a scan but has not been explored. The on-device history log may reside
-there.
+No field carries a charging state. The same notes mark 36–37 and 40–41 "unknown, but
+not charging" on a C1+; on an M10+, plugging in USB at a full battery changes no byte
+outside the timestamp, sensor and checksum fields. Whether anything marks charging
+below 4/4 is untested.
+
+The second vendor service `…1912`, characteristic `…2B12`, is
+read/write-without-response/notify. It reads a single `00` byte and holds no history.
 
 ## Sources
 
@@ -207,9 +264,10 @@ there.
 
 Verified independently for this project: M10+ humidity is whole percent, the
 advertisement carries no sensor data, byte 35 reads `1` (= °C) on the tested unit,
-and the three history-record fields the upstream reference lists as unknown are
-PM2.5, AQI and TVOC. The captured frames used as test fixtures are in
-`tests/fixtures.py`.
+the three history-record fields the upstream reference lists as unknown are PM2.5,
+AQI and TVOC, and bytes 34–45 of a reading frame are the params block at +20, which
+is what identifies 44–45 as the firmware version. The captured frames used as test
+fixtures are in `tests/fixtures.py`.
 
 [gist]: https://gist.github.com/vatirim/3f969abfff9809c5752710e44f3879d8
 [wesseldr]: https://gist.github.com/Wesseldr/0bf00e01ac0519a3ec95aba711baea31

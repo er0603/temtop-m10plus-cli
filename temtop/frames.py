@@ -68,6 +68,18 @@ UNIT_CODE_FAHRENHEIT = 2
 #: Full-scale value of the battery gauge.
 BATTERY_BARS_MAX = 4
 
+#: Offset of the display-page byte in a current-reading frame.
+DISPLAY_FACTOR_OFFSET = 42
+#: The same field in a 0x84 params reply, 20 bytes earlier.
+PARAMS_DISPLAY_FACTOR_OFFSET = 22
+#: Which reading each display-page code puts on screen. Code 5 is a mode rather
+#: than a page: the display rotates through the other four on its own, and the
+#: device enters it from the vendor app or a double press of the button.
+DISPLAY_FACTOR_NAMES = {1: "PM2.5", 2: "AQI", 3: "CO2", 4: "TVOC", 5: "auto"}
+#: Reported for a code outside that map, so a page some other firmware adds
+#: still decodes instead of raising.
+DISPLAY_FACTOR_UNKNOWN = "unknown"
+
 #: History records start here inside a 0x88 chunk frame, running to the checksum.
 HISTORY_PAYLOAD_START = 17
 #: Bytes per history record on every model seen so far. The device reports its
@@ -181,6 +193,11 @@ def _unit_name(unit_code: int) -> str:
     return "F" if unit_code == UNIT_CODE_FAHRENHEIT else "C"
 
 
+def _display_factor_name(code: int) -> str:
+    """The reading a display-page code puts on screen."""
+    return DISPLAY_FACTOR_NAMES.get(code, DISPLAY_FACTOR_UNKNOWN)
+
+
 # --------------------------------------------------------------------------- #
 # Current reading (0x80 / 0xE1)
 # --------------------------------------------------------------------------- #
@@ -199,6 +216,8 @@ class Reading:
     battery_bars: int
     display_unit: str
     display_unit_code: int
+    display_factor: str | None
+    display_factor_code: int | None
     alarm_mode: int | None
     device_guid: str
     device_time: str | None
@@ -229,7 +248,8 @@ class Reading:
             f"PM2.5 {self.pm2_5_ug_m3} ug/m3 | AQI {self.aqi} | "
             f"CO2 {self.co2_ppm} ppm | TVOC {self.tvoc_ppb} ppb | "
             f"{self.temperature_c} C | {self.humidity_percent} % | "
-            f"battery {self.battery_bars}/{BATTERY_BARS_MAX}"
+            f"battery {self.battery_bars}/{BATTERY_BARS_MAX} | "
+            f"screen {self.display_factor or '?'}"
         )
 
 
@@ -265,6 +285,18 @@ def parse_reading(frame: bytes) -> Reading:
         # always Celsius.
         display_unit=_unit_name(unit_code),
         display_unit_code=unit_code,
+        # Which reading is on screen, not a sensor value: the button steps it
+        # 1 -> 2 -> 3 -> 4 -> 1, and 5 rotates through those four. The same
+        # field is at offset 22 of a 0x84 reply. None on a frame that stops
+        # before this offset, as alarm_mode does below.
+        display_factor=(
+            _display_factor_name(frame[DISPLAY_FACTOR_OFFSET])
+            if len(frame) > DISPLAY_FACTOR_OFFSET
+            else None
+        ),
+        display_factor_code=(
+            frame[DISPLAY_FACTOR_OFFSET] if len(frame) > DISPLAY_FACTOR_OFFSET else None
+        ),
         # UNVERIFIED. The upstream reference reads a single byte here and calls
         # it alarm_mode; the C1+ ESPHome write-up instead reads u16 at 38-39 and
         # calls it "sound alarm enabled". Both yield 1 on the tested M10+, so
@@ -293,6 +325,8 @@ class DeviceParams:
     battery_bars: int
     display_unit: str
     display_unit_code: int
+    display_factor: str
+    display_factor_code: int
     log_interval_seconds: int
     aqi_standard: int
     alarm_mode: int
@@ -323,8 +357,8 @@ class DeviceParams:
         interval = f"{self.log_interval_seconds}s" if self.logging_enabled else "off"
         return (
             f"battery {self.battery_bars}/{BATTERY_BARS_MAX} | "
-            f"display {self.display_unit} | logging {interval} | "
-            f"firmware {self.version_code}"
+            f"display {self.display_unit} | screen {self.display_factor} | "
+            f"logging {interval} | firmware {self.version_code}"
         )
 
 
@@ -348,6 +382,10 @@ def parse_params(frame: bytes) -> DeviceParams:
         battery_bars=frame[14],
         display_unit=_unit_name(unit_code),
         display_unit_code=unit_code,
+        # Offset 22, which no upstream source names: the display page, the same
+        # field as offset 42 of a current-reading frame.
+        display_factor=_display_factor_name(frame[PARAMS_DISPLAY_FACTOR_OFFSET]),
+        display_factor_code=frame[PARAMS_DISPLAY_FACTOR_OFFSET],
         log_interval_seconds=_u16(frame, 16),
         aqi_standard=frame[18],
         alarm_mode=frame[19],

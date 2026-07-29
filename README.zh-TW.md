@@ -11,12 +11,12 @@
 
 ```console
 $ python -m temtop --mac AA:BB:CC:DD:EE:FF --text
-PM2.5 2.8 ug/m3 | AQI 16 | CO2 824 ppm | TVOC 41 ppb | 25.2 C | 60 % | battery 4/4
+PM2.5 2.8 ug/m3 | AQI 16 | CO2 824 ppm | TVOC 41 ppb | 25.2 C | 60 % | battery 4/4 | screen AQI
 ```
 
 不加 `--text` 則輸出 JSON。以下省略了部分欄位，完整物件另含 `display_unit`、
-`display_unit_code`、`alarm_mode`、`device_guid`、`device_name`、`device_address`、
-`frame_command` 與 `raw_hex`：
+`display_unit_code`、`display_factor_code`、`alarm_mode`、`device_guid`、
+`device_name`、`device_address`、`frame_command` 與 `raw_hex`：
 
 ```json
 {
@@ -29,12 +29,13 @@ PM2.5 2.8 ug/m3 | AQI 16 | CO2 824 ppm | TVOC 41 ppb | 25.2 C | 60 % | battery 4
   "tvoc_ppb": 41,
   "battery_bars": 4,
   "battery_percent": 100,
+  "display_factor": "AQI",
   "device_time": "2026-07-29T13:29:07"
 }
 ```
 
 M10+ 的讀值由一個標準 BLE GATT service 提供，該 service 不使用配對、加密或認證：任一
-client 連上後，裝置便自行每約 10 秒推送一筆讀值封包。本工具以同樣的方式連線並解析封包，
+client 連上後，裝置便自行推送讀值封包，約每 30 秒一筆。本工具以同樣的方式連線並解析封包，
 取得的數據可自行記錄或繪圖。封包格式與各欄位 offset 記錄於
 [docs/protocol.zh-TW.md](docs/protocol.zh-TW.md)，並附上資料來源。
 
@@ -64,7 +65,7 @@ python -m temtop --mac AA:BB:CC:DD:EE:FF --text
 
 ```bash
 python -m temtop --mac AA:BB:CC:DD:EE:FF --params --text
-# battery 4/4 | display C | logging off | firmware 26
+# battery 4/4 | display C | screen AQI | logging off | firmware 26
 
 python -m temtop --mac AA:BB:CC:DD:EE:FF --history --text
 # 1/1 records, 18 bytes each
@@ -82,6 +83,10 @@ python -m temtop --mac AA:BB:CC:DD:EE:FF 2>/dev/null | jq .co2_ppm
 
 `battery_bars` 為裝置顯示的電量格數（0 至 4）。`battery_percent` 為格數乘以 25，裝置
 未提供更細的解析度。`device_time` 來自裝置內部時鐘，與實際時間可能有偏差。
+
+`display_factor` 為裝置螢幕當下顯示的讀值：`PM2.5`、`AQI`、`CO2`、`TVOC`，輪播時為
+`auto`；`display_factor_code` 是原始的 1 至 5 索引。無論螢幕顯示哪一項，每個封包都帶有
+全部六個感測值，因此此欄位僅反映裝置的顯示狀態，可由機體按鈕切換。
 
 輸出內容可識別裝置：`device_address` 是 MAC，`device_guid`、`device_name` 與 `raw_hex`
 都帶有那組 20 位數 GUID。公開貼出讀值前請先參閱[貢獻](#貢獻)。
