@@ -102,6 +102,16 @@ The output identifies the device: `device_address` is its MAC, and `device_guid`
 `device_name` and `raw_hex` each carry its 20-digit GUID. See
 [Contributing](#contributing) before posting a reading publicly.
 
+### macOS support
+
+On macOS, CoreBluetooth exposes device UUIDs instead of Bluetooth MAC addresses.
+
+Pass the discovered UUID to the `--mac` argument:
+
+```bash
+python -m temtop --mac 14186881-8A84-3C3B-5B7B-A9F9FF655FAD
+```
+
 ## Options
 
 | Option                  | Default | Purpose                                                      |
